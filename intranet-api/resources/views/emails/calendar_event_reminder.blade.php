@@ -41,7 +41,7 @@
         .header .badge {
             display: inline-block;
             background: rgba(255, 255, 255, 0.18);
-            color: #ffffff;
+            color: #722F37;
             border: 1px solid rgba(255, 255, 255, 0.35);
             border-radius: 100px;
             padding: 5px 16px;
@@ -123,7 +123,7 @@
             line-height: 1.6;
             color: #111827;
             margin: 0;
-            white-space: pre-wrap;
+            word-break: break-word;
             background-color: #ffffff;
             border: 1px solid #e8e0d5;
             border-radius: 8px;
@@ -202,7 +202,18 @@
                         @endif
 
                         @if(!empty($event->descripcion))
-                            <p class="event-description">{{ $event->descripcion }}</p>
+                            @php
+                                // Escapa el HTML y luego conserva saltos de línea, tabulaciones
+                                // y espacios seguidos, ya que muchos clientes de correo
+                                // (Gmail, Outlook) ignoran "white-space: pre-wrap".
+                                $descripcion = str_replace(["\r\n", "\r"], "\n", trim($event->descripcion));
+                                $descripcion = e($descripcion);
+                                $descripcion = str_replace("\t", '&nbsp;&nbsp;&nbsp;&nbsp;', $descripcion);
+                                $descripcion = preg_replace_callback('/ {2,}/', fn ($m) => str_repeat('&nbsp;', strlen($m[0])), $descripcion);
+                                $descripcion = preg_replace('/^ /m', '&nbsp;', $descripcion);
+                                $descripcion = nl2br($descripcion, false);
+                            @endphp
+                            <div class="event-description" style="font-size: 14px; line-height: 1.6; color: #111827; margin: 0; background-color: #ffffff; border: 1px solid #e8e0d5; border-radius: 8px; padding: 12px 14px; word-break: break-word;">{!! $descripcion !!}</div>
                         @endif
                     </div>
                 @endforeach

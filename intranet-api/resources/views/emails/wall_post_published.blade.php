@@ -48,7 +48,7 @@
         .badge {
             display: inline-block;
             background: rgba(255, 255, 255, 0.18);
-            color: #ffffff;
+            color: #722F37;
             border: 1px solid rgba(255, 255, 255, 0.35);
             border-radius: 100px;
             padding: 5px 16px;

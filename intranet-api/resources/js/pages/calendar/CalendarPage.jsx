@@ -38,6 +38,26 @@ const eventTypeColors = {
   festivo: { bg: "#F3E5F5", text: "#7B1FA2", border: "#7B1FA2" },
 }
 
+const defaultTypeColors = { bg: "#F5F1EB", text: "#6a1936", border: "#6a1936" }
+
+const getTypeColors = (type) => eventTypeColors[type] || defaultTypeColors
+
+// "Capacitación" -> "capacitacion", "Cumpleaños" -> "cumpleanos"
+const normalizeType = (type) =>
+  type
+    ? type.toString().trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    : ""
+
+const emptyEvent = {
+  titulo: "",
+  fecha: "",
+  hora_inicio: "",
+  hora_fin: "",
+  tipo: "",
+  ubicacion: "",
+  descripcion: "",
+}
+
 const eventTypeLabels = {
   capacitacion: "Capacitacion",
   evento: "Evento",
@@ -77,15 +97,34 @@ export default function CalendarPage() {
     }
   };
 
-  const [newEvent, setNewEvent] = useState({
-    titulo: "",
-    fecha: "",
-    hora_inicio: "",
-    hora_fin: "",
-    tipo: "",
-    ubicacion: "",
-    descripcion: "",
-  });
+  const [newEvent, setNewEvent] = useState(emptyEvent);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const cargarEventos = async () => {
+    try {
+      const data = await getEvents();
+
+      const eventosFormateados = data.map(evento => ({
+        id: evento.id,
+        title: evento.titulo,
+        date: new Date(`${evento.fecha}T00:00:00`),
+        startTime: evento.hora_inicio,
+        endTime: evento.hora_fin,
+        type: normalizeType(evento.tipo),
+        location: evento.ubicacion,
+        description: evento.descripcion,
+      }));
+
+      setEventos(eventosFormateados);
+    } catch (error) {
+      console.error("Error cargando eventos", error);
+    }
+  };
+
+  const closeNewEvent = () => {
+    setIsNewEventOpen(false);
+    setNewEvent(emptyEvent);
+  };
 
   const getDaysInMonth = (date) => {
     const year = date.getFullYear();
@@ -111,18 +150,18 @@ export default function CalendarPage() {
   const { daysInMonth, startingDay } =
     getDaysInMonth(currentDate);
 
-  const getEventsForDate = (day) => {
+  const getEventsForFullDate = (date) =>
+    eventos.filter(
+      (event) =>
+        event.date.getDate() === date.getDate() &&
+        event.date.getMonth() === date.getMonth() &&
+        event.date.getFullYear() === date.getFullYear()
+    );
 
-    const resultado = eventos.filter((event) => {
-      return (
-        event.date.getDate() === day &&
-        event.date.getMonth() === currentDate.getMonth() &&
-        event.date.getFullYear() === currentDate.getFullYear()
-      );
-    });
-
-    return resultado;
-  };
+  const getEventsForDate = (day) =>
+    getEventsForFullDate(
+      new Date(currentDate.getFullYear(), currentDate.getMonth(), day)
+    );
 
   const prevMonth = () => {
     setCurrentDate(
@@ -169,6 +208,29 @@ export default function CalendarPage() {
   };
 
   const handleCreateEvent = async () => {
+    const faltantes = Object.entries({
+      titulo: "Título",
+      fecha: "Fecha",
+      tipo: "Tipo",
+      hora_inicio: "Hora inicio",
+      hora_fin: "Hora fin",
+      ubicacion: "Ubicación",
+      descripcion: "Descripción",
+    })
+      .filter(([key]) => !newEvent[key]?.toString().trim())
+      .map(([, label]) => label);
+
+    if (faltantes.length > 0) {
+      alert(`Completa los siguientes campos: ${faltantes.join(", ")}`);
+      return;
+    }
+
+    if (newEvent.hora_fin <= newEvent.hora_inicio) {
+      alert("La hora de fin debe ser posterior a la hora de inicio");
+      return;
+    }
+
+    setIsSaving(true);
     try {
       const payload = {
         titulo: newEvent.titulo,
@@ -179,59 +241,31 @@ export default function CalendarPage() {
         ubicacion: newEvent.ubicacion,
         descripcion: newEvent.descripcion,
       };
-      console.log(payload);
-      const response = await createEvent(payload);
-      console.log(response);
-      alert(
-        "Evento creado correctamente"
-      );
-      setIsNewEventOpen(false);
-      window.location.reload();
+      await createEvent(payload);
+      await cargarEventos();
+      closeNewEvent();
+      alert("Evento creado correctamente");
     } catch (error) {
       console.error(error);
       alert(
         error.message ||
         "Error al crear evento"
       );
+    } finally {
+      setIsSaving(false);
     }
   };
 
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+
   const upcomingEvents = eventos
-    .filter((event) => event.date >= new Date())
+    .filter((event) => event.date >= startOfToday)
     .sort((a, b) => a.date.getTime() - b.date.getTime())
     .slice(0, 5);
 
   useEffect(() => {
-
-    const cargarEventos = async () => {
-
-      try {
-
-        const data = await getEvents();
-
-        const eventosFormateados = data.map(evento => ({
-          id: evento.id,
-          title: evento.titulo,
-          date: new Date(`${evento.fecha}T00:00:00`),
-          startTime: evento.hora_inicio,
-          endTime: evento.hora_fin,
-          type: evento.tipo?.toLowerCase(),
-          location: evento.ubicacion,
-          description: evento.descripcion,
-        }));
-
-        setEventos(eventosFormateados);
-
-      } catch (error) {
-
-        console.error("Error cargando eventos", error);
-
-      }
-
-    };
-
     cargarEventos();
-
   }, []);
 
 
@@ -264,7 +298,7 @@ export default function CalendarPage() {
 
         <Box sx={{ display: "flex", flexDirection: { xs: "column", lg: "row" }, gap: 3 }}>
           {/* Calendar Grid */}
-          <Paper sx={{ flex: 1, p: { xs: 1.5, sm: 3 }, borderRadius: 3 }}>
+          <Paper sx={{ flex: 1, minWidth: 0, p: { xs: 1.5, sm: 3 }, borderRadius: 3 }}>
             {/* Calendar Header */}
             <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, justifyContent: "space-between", alignItems: "center", gap: 2, mb: 3 }}>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -294,7 +328,7 @@ export default function CalendarPage() {
             </Box>
 
             {/* Days Header */}
-            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, mb: 2 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 1, mb: 2 }}>
               {DAYS.map(day => (
                 <Box
                   key={day}
@@ -313,10 +347,10 @@ export default function CalendarPage() {
             </Box>
 
             {/* Calendar Days */}
-            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 1 }}>
               {/* Empty cells for days before the first day of the month */}
               {Array.from({ length: startingDay }).map((_, index) => (
-                <Box key={`empty-${index}`} sx={{ minHeight: 100 }} />
+                <Box key={`empty-${index}`} sx={{ height: { xs: 60, sm: 110, md: 130 } }} />
               ))}              {/* Days of the month */}
               {Array.from({ length: daysInMonth }).map((_, index) => {
                 const day = index + 1
@@ -328,7 +362,9 @@ export default function CalendarPage() {
                     key={day}
                     onClick={() => handleDayClick(day)}
                     sx={{
-                      minHeight: { xs: 60, sm: 80, md: 100 },
+                      height: { xs: 60, sm: 110, md: 130 },
+                      minWidth: 0,
+                      overflow: "hidden",
                       p: { xs: 0.5, sm: 1 },
                       cursor: "pointer",
                       border: isCurrentDay ? "2px solid #722F37" : "1px solid #E8E0D5",
@@ -350,8 +386,8 @@ export default function CalendarPage() {
                     >
                       {day}
                     </Typography>
-                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5, maxHeight: 60, overflowY: "hidden" }}>
-                      {dayEvents.map((event) => (
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5, overflow: "hidden" }}>
+                      {dayEvents.slice(0, 2).map((event) => (
                         <Chip
                           key={event.id}
                           label={event.title}
@@ -361,22 +397,29 @@ export default function CalendarPage() {
                             setSelectedEvent(event)
                           }}
                           sx={{
-                            height: { xs: 8, sm: 16 },
+                            height: { xs: 8, sm: "auto" },
+                            minHeight: { xs: 8, sm: 16 },
+                            flexShrink: 0,
+                            justifyContent: "flex-start",
                             fontSize: "0.65rem",
-                            bgcolor: eventTypeColors[event.type].bg,
-                            color: eventTypeColors[event.type].text,
-                            borderLeft: `3px solid ${eventTypeColors[event.type].border}`,
+                            bgcolor: getTypeColors(event.type).bg,
+                            color: getTypeColors(event.type).text,
+                            borderLeft: `3px solid ${getTypeColors(event.type).border}`,
                             borderRadius: 1,
                             maxWidth: "100%",
                             minWidth: { xs: 8, sm: "auto" },
                             p: 0,
                             "& .MuiChip-label": {
-                              display: { xs: "none", sm: "block" },
-                              whiteSpace: "nowrap",
+                              display: { xs: "none", sm: "-webkit-box" },
+                              WebkitBoxOrient: "vertical",
+                              WebkitLineClamp: 3,
+                              whiteSpace: "normal",
+                              wordBreak: "break-word",
                               overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              lineHeight: 1.2,
                               maxWidth: "100%",
                               px: 0.5,
+                              py: 0.25,
                             },
                           }}
                         />
@@ -435,7 +478,7 @@ export default function CalendarPage() {
                         width: 4,
                         height: 40,
                         borderRadius: 2,
-                        bgcolor: eventTypeColors[event.type].border,
+                        bgcolor: getTypeColors(event.type).border,
                         mr: 2,
                       }}
                     />
@@ -464,7 +507,7 @@ export default function CalendarPage() {
                                 noWrap
                                 sx={{
                                   fontSize: "0.75rem",
-                                  color: eventTypeColors[event.type]?.text || "#6a1936",
+                                  color: getTypeColors(event.type).text,
                                   fontWeight: "bold",
                                 }}
                               >
@@ -529,11 +572,11 @@ export default function CalendarPage() {
             {selectedDate && (
               <Box sx={{ mt: 3, pt: 3, borderTop: "1px solid #E8E0D5" }}>
                 <Typography variant="subtitle2" sx={{ color: "#4A1C23", fontWeight: 600, mb: 1 }}>
-                  {selectedDate.getDate()} de {MONTHS[selectedDate.getMonth()]}
+                  {selectedDate.getDate()} de {MONTHS[selectedDate.getMonth()]} de {selectedDate.getFullYear()}
                 </Typography>
-                {getEventsForDate(selectedDate.getDate()).length > 0 ? (
+                {getEventsForFullDate(selectedDate).length > 0 ? (
                   <List sx={{ p: 0 }}>
-                    {getEventsForDate(selectedDate.getDate()).map(event => (
+                    {getEventsForFullDate(selectedDate).map(event => (
                       <ListItem
                         key={event.id}
                         sx={{
@@ -542,7 +585,7 @@ export default function CalendarPage() {
                           cursor: "pointer",
                           borderRadius: 1,
                           "&:hover": { bgcolor: "#F5F1EB" },
-                          borderLeft: `3px solid ${eventTypeColors[event.type]?.border || "#6a1936"}`,
+                          borderLeft: `3px solid ${getTypeColors(event.type).border}`,
                           mb: 0.5
                         }}
                         onClick={() => setSelectedEvent(event)}
@@ -556,7 +599,7 @@ export default function CalendarPage() {
                               <Typography
                                 sx={{
                                   fontSize: "0.75rem",
-                                  color: eventTypeColors[event.type]?.text || "#6a1936",
+                                  color: getTypeColors(event.type).text,
                                   fontWeight: "bold",
                                 }}
                               >
@@ -595,12 +638,12 @@ export default function CalendarPage() {
         >
           {selectedEvent && (
             <>
-              <DialogTitle sx={{ bgcolor: eventTypeColors[selectedEvent.type].bg, pb: 2 }}>
+              <DialogTitle sx={{ bgcolor: getTypeColors(selectedEvent.type).bg, pb: 2 }}>
                 <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                   <Box>
                     <Typography
                       sx={{
-                        color: eventTypeColors[selectedEvent.type].text,
+                        color: getTypeColors(selectedEvent.type).text,
                         fontWeight: "bold",
                         fontSize: "0.85rem",
                         textTransform: "uppercase",
@@ -699,7 +742,7 @@ export default function CalendarPage() {
         {/* New Event Dialog */}
         <Dialog
           open={isNewEventOpen}
-          onClose={() => setIsNewEventOpen(false)}
+          onClose={closeNewEvent}
           maxWidth="sm"
           fullWidth
         >
@@ -708,8 +751,8 @@ export default function CalendarPage() {
               <Typography variant="h6" sx={{ color: "#4A1C23", fontWeight: 600 }}>
                 Nuevo Evento
               </Typography>
-              <IconButton onClick={() => setIsNewEventOpen(false)} sx={{ color: "#4A1C23" }}>
-                <ChevronLeftIcon />
+              <IconButton onClick={closeNewEvent} sx={{ color: "#4A1C23" }}>
+                <CloseIcon />
               </IconButton>
             </Box>
           </DialogTitle>
@@ -853,7 +896,7 @@ export default function CalendarPage() {
           <DialogActions sx={{ p: 2 }}>
             <Button
               variant="outlined"
-              onClick={() => setIsNewEventOpen(false)}
+              onClick={closeNewEvent}
               sx={{
                 borderColor: "#722F37",
                 color: "#722F37",
@@ -865,13 +908,14 @@ export default function CalendarPage() {
             <Button
               variant="contained"
               onClick={handleCreateEvent}
+              disabled={isSaving}
               sx={{
                 bgcolor: "#722F37",
                 "&:hover": { bgcolor: "#4A1C23" },
                 textTransform: "none",
               }}
             >
-              Crear Evento
+              {isSaving ? "Guardando..." : "Crear Evento"}
             </Button>
           </DialogActions>
         </Dialog>
