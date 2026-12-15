@@ -65,8 +65,8 @@ const slidesComite = [
   {
     title: "Caja de Compensación",
     description: "Fomentamos la salud y calidad de vida de nuestros trabajadores, impulsando la mejora continua de los espacios de trabajo y el equilibrio entre vida laboral y personal.",
-    image: "/imagenes/BANNER-CAJA.jpg",
-    link: "https://somosandes.cajalosandes.cl/"
+    image: "/imagenes/la-araucana-logo.png",
+    link: "https://www.laaraucana.cl/"
   }
 ];
 
